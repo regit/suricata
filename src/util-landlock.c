@@ -1171,7 +1171,9 @@ void LandlockSandboxing(SCInstance *suri)
             SCFree(file_name);
         }
     }
-    if (ConfUnixSocketIsEnable()) {
+    /* ConfUnixSocketIsEnable() is about the unix-command.enabled option, which
+     * is not what enables the socket in unix socket runmode. */
+    if (ConfUnixSocketIsEnable() || suri->run_mode == RUNMODE_UNIX_SOCKET) {
         const char *socketname;
         if (SCConfGetNonNull("unix-command.filename", &socketname) == 1) {
             if (PathIsAbsolute(socketname)) {
