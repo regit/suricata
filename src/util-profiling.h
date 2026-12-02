@@ -423,4 +423,6 @@ void SCProfilingRuleThreatAggregate(DetectEngineThreadCtx *det_ctx);
 
 #endif /* PROFILE_RULES */
 
+void SCProfilingLandlockGrant(void *ruleset);
+
 #endif /* ! SURICATA_UTIL_PROFILE_H */

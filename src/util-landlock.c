@@ -35,6 +35,7 @@
 #include "util-landlock.h"
 #include "util-path.h"
 #include "util-plugin.h"
+#include "util-profiling.h"
 #include "util-validate.h"
 
 /**
@@ -1354,6 +1355,8 @@ void LandlockSandboxing(SCInstance *suri)
     DatasetsLandlockGrant(ruleset);
     /* Files written again on a rule reload */
     SigGroupBuildLandlockGrant(ruleset);
+    /* Profiling outputs not appending to their file */
+    SCProfilingLandlockGrant(ruleset);
     if (DetectEngineMpmCachingEnabled() && stat(DetectEngineMpmCachingGetPath(), &sb) == 0) {
         /* On a rule reload, an existing cache file can be written again and
          * the files not used anymore are pruned. */

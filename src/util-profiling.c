@@ -28,6 +28,10 @@
 
 #include "suricata-common.h"
 #include "util-profiling.h"
+#include "conf.h"
+#include "util-conf.h"
+#include "util-landlock.h"
+#include "util-path.h"
 
 #ifdef PROFILING
 #include "tm-threads.h"
@@ -1487,3 +1491,50 @@ void SCProfileRuleStopCollection(void)
 }
 
 #endif /* PROFILING */
+
+/**
+ * \brief Grant the landlock access needed by the profiling outputs
+ *
+ * A profiling output is written when Suricata exits, or on a rule reload for
+ * some of them, so after the sandbox is in place. Without append mode
+ * ("append: no"), its file is opened with truncation while it can exist
+ * already, which is not part of the write access given on the log directory.
+ *
+ * \param ruleset opaque landlock ruleset
+ */
+void SCProfilingLandlockGrant(void *ruleset)
+{
+    static const char *const sections[] = {
+#ifdef PROFILING
+        "profiling.rules",
+        "profiling.keywords",
+        "profiling.prefilter",
+        "profiling.rulegroups",
+        "profiling.packets",
+        "profiling.locks",
+#endif
+        /* not depending on the profiling build */
+        "profiling.pcap-log",
+    };
+
+    for (size_t i = 0; i < ARRAY_SIZE(sections); i++) {
+        SCConfNode *conf = SCConfGetNode(sections[i]);
+        if (conf == NULL || !SCConfNodeChildValueIsTrue(conf, "enabled"))
+            continue;
+        const char *filename = SCConfNodeLookupChildValue(conf, "filename");
+        const char *append = SCConfNodeLookupChildValue(conf, "append");
+        if (filename == NULL || append == NULL || SCConfValIsTrue(append))
+            continue;
+
+        char path[PATH_MAX];
+        uint32_t access = SC_LANDLOCK_FILE_TRUNCATE;
+        if (PathIsAbsolute(filename)) {
+            /* not in the log directory */
+            access |= SC_LANDLOCK_FILE_WRITE;
+            strlcpy(path, filename, sizeof(path));
+        } else if (PathMerge(path, sizeof(path), SCConfigGetLogDirectory(), filename) < 0) {
+            continue;
+        }
+        SCLandlockGrantFile(ruleset, path, access);
+    }
+}
