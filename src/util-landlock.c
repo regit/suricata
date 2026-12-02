@@ -1159,8 +1159,18 @@ void LandlockSandboxing(SCInstance *suri)
     SCLandlockGrantWritePath(ruleset, SCConfigGetLogDirectory());
     struct stat sb;
     if (stat(ConfigGetDataDirectory(), &sb) == 0) {
-        LandlockSandboxingAddRule(ruleset, ConfigGetDataDirectory(),
-                _LANDLOCK_SURI_ACCESS_FS_WRITE | _LANDLOCK_ACCESS_FS_READ);
+        /* The data directory holds the files of the datasets, which are
+         * read, and created or written again when saved. */
+        uint64_t access = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_WRITE_FILE |
+                          LANDLOCK_ACCESS_FS_MAKE_REG;
+        /* The files of the datasets declared in rules are not known yet, as
+         * rules can be loaded later, so truncation is given on the directory
+         * if rules are allowed to save datasets, which is the default. */
+        int allow_write = 1;
+        if (SCConfGetBool("datasets.rules.allow-write", &allow_write) == 0 || allow_write) {
+            access |= LANDLOCK_ACCESS_FS_TRUNCATE;
+        }
+        LandlockSandboxingAddRule(ruleset, ConfigGetDataDirectory(), access);
     }
     /* YAML datasets can have their state file outside of the write
      * directories, grant write on these files. */
