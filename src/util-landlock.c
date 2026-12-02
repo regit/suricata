@@ -1096,8 +1096,11 @@ static void LandlockGrantDpdkRuntimeDir(struct landlock_ruleset *ruleset)
         return;
     }
 
-    if (LandlockSandboxingAddRule(
-                ruleset, dir, _LANDLOCK_SURI_ACCESS_FS_WRITE | _LANDLOCK_ACCESS_FS_READ) == 0) {
+    /* DPDK removes the files and the sockets of a previous run, and creates
+     * its telemetry socket there. */
+    if (LandlockSandboxingAddRule(ruleset, dir,
+                _LANDLOCK_SURI_ACCESS_FS_WRITE | _LANDLOCK_SURI_ACCESS_FS_REMOVE |
+                        LANDLOCK_ACCESS_FS_MAKE_SOCK | _LANDLOCK_ACCESS_FS_READ) == 0) {
         SCLogConfig("Added write permission to DPDK runtime directory '%s'", dir);
     }
 }
@@ -1172,21 +1175,23 @@ void LandlockSandboxing(SCInstance *suri)
         }
     }
     /* ConfUnixSocketIsEnable() is about the unix-command.enabled option, which
-     * is not what enables the socket in unix socket runmode. */
+     * is not what enables the socket in unix socket runmode.
+     * The socket is created by the unix manager thread, after the sandbox is
+     * in place, and a stale socket is removed first. */
     if (ConfUnixSocketIsEnable() || suri->run_mode == RUNMODE_UNIX_SOCKET) {
         const char *socketname;
         if (SCConfGetNonNull("unix-command.filename", &socketname) == 1) {
             if (PathIsAbsolute(socketname)) {
                 char *file_name = SCStrdup(socketname);
                 if (file_name != NULL) {
-                    SCLandlockGrantWritePath(ruleset, dirname(file_name));
+                    SCLandlockGrantSocketPath(ruleset, dirname(file_name));
                     SCFree(file_name);
                 }
             } else {
-                SCLandlockGrantWritePath(ruleset, LOCAL_STATE_DIR "/run/suricata/");
+                SCLandlockGrantSocketPath(ruleset, LOCAL_STATE_DIR "/run/suricata/");
             }
         } else {
-            SCLandlockGrantWritePath(ruleset, LOCAL_STATE_DIR "/run/suricata/");
+            SCLandlockGrantSocketPath(ruleset, LOCAL_STATE_DIR "/run/suricata/");
         }
     }
     if (!suri->sig_file_exclusive) {
