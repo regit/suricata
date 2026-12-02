@@ -35,8 +35,72 @@ To enable Landlock, edit the YAML and set ``enabled`` to ``yes``:
         - /etc/suricata/
 
 Following your running configuration you may have to add some directories.
-There are two lists you can use, ``write`` to add directories where write is needed
-and ``read`` for directories where read access is needed.
+There are three lists you can use: ``write`` to add directories where write is
+needed, ``read`` for directories where read access is needed, and ``rewrite``
+for directories where existing files are written again.
+
+The write access lets Suricata create files and directories and write to
+files. It doesn't include removing a file, truncating an existing file or
+creating a Unix socket, so that the logs and the other files written by
+Suricata can't be erased. The parts of Suricata needing one of these ask for
+it on the directory or the file they use:
+
+- ``pcap-log`` names its files after the time of the packets, so it can
+  write an existing file again, and it removes its oldest files in ring
+  buffer mode (``max-files``). If no ``dir`` is set, this is allowed on the
+  whole log directory: set ``dir`` to a directory used by ``pcap-log`` only
+  to avoid it.
+- ``file-store`` removes and renames files in its directory.
+- the command socket is created in its directory, where files can be removed.
+- the MPM cache directory (``sgh-mpm-caching-path``), where cache files are
+  written again and removed.
+- the directory of the pid file, where files can be removed.
+- with ``pcap-file.delete-when-done``, the pcap files read with ``-r`` are
+  removed from their directory.
+- outputs with ``append: no`` truncate their file. This is allowed on the
+  files of a previous run of a ``threaded`` output.
+- ``tls-store`` names its files after the time of the packets too, so the
+  files of a previous run are written again when a pcap is read again. This
+  is allowed on a ``certs-log-dir`` which is not the log directory itself.
+- the files of the data directory can be written again if rules are allowed
+  to save datasets (``datasets.rules.allow-write``).
+- ``tcp-data`` and ``http-body-data`` with ``type: dir`` or ``type: both``
+  write a file again when its flow is seen again, in their ``tcp`` or
+  ``http`` subdirectory of the log directory.
+- with ``--engine-analysis``, the analysis files are written again in the log
+  directory.
+- with the DPDK capture method, DPDK creates, truncates and removes its
+  hugepage files in the hugetlbfs mount points.
+
+Something Suricata has no knowledge of may need to write an existing file
+again, for example a Lua script opening its file in ``w`` mode, a profiling
+output with ``append: no`` or a dataset saved by a rule with an absolute
+filename. This fails with a permission denied error. List the directory of
+the file in ``rewrite``, which gives read and write access and allows
+truncating the files, but not removing them:
+
+::
+
+  landlock:
+    enabled: yes
+    directories:
+      rewrite:
+        - /var/lib/suricata/lua/
+
+In unix socket runmode (``--unix-socket``), the outputs are set up again for
+each pcap file, in the output directory given to the ``pcap-file`` command.
+List these output directories in ``rewrite`` when outputs use
+``append: no``, as their files are truncated again for each pcap file.
+
+No list allows removing files, so the following can't be done when Landlock is
+enabled:
+
+- in unix socket runmode, removing the pcap files read with the
+  ``delete-when-done`` option of the ``pcap-file`` command. Only the pcap
+  files read with ``-r`` can be removed.
+- removing the pinned eBPF maps (``pinned-maps``) when Suricata exits. A
+  warning is logged and the maps stay in ``/sys/fs/bpf/``: remove them before
+  starting Suricata again.
 
 Outputs grant themselves what they need when they are configured outside of
 the log directory, for example an EVE, ``fast`` or ``stats`` output with an
@@ -133,7 +197,8 @@ when ``/dev/log`` is a symbolic link to the systemd journal socket.
 The ``state`` file of a dataset defined in the YAML configuration can be
 located outside of the write directories. In unix socket runmode
 (``--unix-socket``), datasets are set up after the sandbox is in place, so such
-a ``state`` file can't be written: put it in a write directory.
+a ``state`` file can't be written: put it in a ``rewrite`` directory, as the
+file is written again on each save.
 
 With the DPDK capture method, DPDK sets up its runtime directory after the
 sandbox is in place and Suricata creates it and grants access to it. The

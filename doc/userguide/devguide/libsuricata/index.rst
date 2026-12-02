@@ -98,12 +98,24 @@ sandbox is enforced. ``ruleset`` is an opaque handle to pass to the
 ``SCLandlockGrant*`` helpers of ``util-landlock.h``:
 
 - ``SCLandlockGrantReadPath()`` and ``SCLandlockGrantWritePath()``: read or
-  write access on a directory and everything beneath it.
+  write access on a directory and everything beneath it. The write access
+  allows creating files and directories and writing to files, not removing or
+  truncating a file, nor creating a Unix socket.
+- ``SCLandlockGrantWriteRemovePath()``: write access, plus removing and
+  truncating the files. To be used on a directory holding only files of the
+  plugin.
+- ``SCLandlockGrantSocketPath()``: the same, plus creating a Unix socket.
 - ``SCLandlockGrantListPath()``: listing the content of a directory only.
 - ``SCLandlockGrantFile()``: access on a single file, with
   ``SC_LANDLOCK_FILE_READ``, ``SC_LANDLOCK_FILE_WRITE`` and
   ``SC_LANDLOCK_FILE_TRUNCATE`` flags. A missing file is created when write
   access is asked for, as a permission can only be given on an existing file.
+  Opening an existing file with ``fopen(path, "w")`` or ``O_TRUNC`` needs the
+  truncate flag.
+- ``SCLandlockGrantTruncateFiles()``: truncation of the files of a directory
+  existing now and whose name starts and ends with the given strings. For
+  files created later under a name not known beforehand, when one left by a
+  previous run can be opened again with truncation.
 - ``SCLandlockGrantUnixSocket()``: connecting to a Unix socket, or to the
   sockets of a directory.
 - ``SCLandlockGrantOutputUnixSocket()``: connecting to a Unix socket and

@@ -245,6 +245,15 @@ Other Changes
 - With Landlock enabled, outputs configured outside of the log directory,
   and the file store, now work without adding their directory to the
   ``write`` list.
+- With Landlock enabled, removing a file, truncating an existing file and
+  creating a Unix socket are not allowed anymore in the log directory and in
+  the directories of the ``write`` list. What Suricata needs is allowed
+  automatically, but a Lua script writing an existing file again now needs
+  its directory in the new ``rewrite`` list, as do the output directories of
+  the ``pcap-file`` command in unix socket runmode for outputs with
+  ``append: no``. Removing the pcap files with the ``delete-when-done``
+  option of the ``pcap-file`` command and removing the pinned eBPF maps on
+  exit are no longer possible. See :ref:`landlock`.
 
 Changes for Library Users and Plugin Developers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -252,6 +261,10 @@ Changes for Library Users and Plugin Developers
 - The ``SCPlugin`` structure has a new ``LandlockEnable`` callback for
   plugins to declare what they need when Landlock is enabled. See the
   plugin section of the developer guide.
+- With Landlock enabled, ``SCLandlockGrantWritePath()`` doesn't allow
+  removing or truncating a file nor creating a Unix socket anymore. A plugin
+  needing it has to use ``SCLandlockGrantWriteRemovePath()``,
+  ``SCLandlockGrantSocketPath()`` or ``SCLandlockGrantFile()``.
 - The built-in library run-mode has been removed. If your application
   is relying on this run-mode, it should implement its own application
   specific run-mode. See the example, ``examples/lib/custom`` for an
