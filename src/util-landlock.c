@@ -1273,6 +1273,20 @@ static void LandlockGrantConfigFiles(struct landlock_ruleset *ruleset)
     if (SCConfGetNonNull("threshold-file", &path) != 1)
         path = CONFIG_DIR "/threshold.config";
     LandlockGrantReadFile(ruleset, path);
+
+#ifdef HAVE_MAGIC
+    /* The magic file is loaded by each thread using it, after the sandbox is
+     * in place. libmagic uses the compiled version of the file, with a .mgc
+     * extension, when there is one. */
+    if (SCConfGetNonNull("magic-file", &path) == 1) {
+        char compiled[PATH_MAX];
+        LandlockGrantReadFile(ruleset, path);
+        int r = snprintf(compiled, sizeof(compiled), "%s.mgc", path);
+        if (r > 0 && (size_t)r < sizeof(compiled)) {
+            LandlockGrantReadFile(ruleset, compiled);
+        }
+    }
+#endif
 }
 
 void LandlockSandboxing(SCInstance *suri)
