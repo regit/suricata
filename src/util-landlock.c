@@ -1405,6 +1405,16 @@ void LandlockSandboxing(SCInstance *suri)
         }
     }
     LandlockGrantConfigFiles(ruleset);
+    /* The firewall rule files are looked for in firewall.rule-path. The
+     * file given on the command line is loaded as is, so it can be anywhere
+     * when its path is absolute. */
+    const char *fw_rule_path;
+    if (SCConfGetNonNull("firewall.rule-path", &fw_rule_path) == 1) {
+        SCLandlockGrantReadPath(ruleset, fw_rule_path);
+    }
+    if (suri->firewall_rule_file != NULL && PathIsAbsolute(suri->firewall_rule_file)) {
+        LandlockGrantReadFile(ruleset, suri->firewall_rule_file);
+    }
 
     SCConfNode *read_dirs = SCConfGetNode("security.landlock.directories.read");
     if (read_dirs) {
