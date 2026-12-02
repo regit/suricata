@@ -349,15 +349,22 @@ static inline int landlock_restrict_self(const int ruleset_fd, const __u32 flags
 
 #define _LANDLOCK_ACCESS_FS_READ (LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR)
 
-/* IOCTL_DEV only applies to device files, it allows devices listed in the
- * write directories (DPDK VFIO, netmap) to be configured after sandboxing.
- * TRUNCATE is granted along with REMOVE_FILE: truncating a file in a write
- * directory gives nothing more than removing it. Handling it still prevents
- * truncating files outside of the write directories. */
+/* Default write access given on the directories Suricata writes to.
+ *
+ * File removal, truncation and unix socket creation are not part of it. The
+ * first two let logs and state files be erased, and the subsystems needing
+ * one of them have to ask for it on the directory or the file they own, see
+ * SCLandlockGrantWriteRemovePath(), SCLandlockGrantSocketPath() and
+ * SCLandlockGrantFile(). Truncation is still handled so that it is denied
+ * everywhere else.
+ *
+ * Directory creation is kept as a subdirectory is created on the fly in many
+ * places (a log filename holding a path, the certs directory of tls-store).
+ * IOCTL_DEV only applies to device files, it allows devices listed in the
+ * write directories (DPDK VFIO, netmap) to be configured after sandboxing. */
 #define _LANDLOCK_SURI_ACCESS_FS_WRITE                                                             \
     (LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_MAKE_DIR | LANDLOCK_ACCESS_FS_MAKE_REG |   \
-            LANDLOCK_ACCESS_FS_REMOVE_FILE | LANDLOCK_ACCESS_FS_MAKE_SOCK |                        \
-            LANDLOCK_ACCESS_FS_TRUNCATE | LANDLOCK_ACCESS_FS_IOCTL_DEV)
+            LANDLOCK_ACCESS_FS_IOCTL_DEV)
 
 #ifndef LANDLOCK_ACCESS_NET_BIND_TCP
 #define LANDLOCK_ACCESS_NET_BIND_TCP (1ULL << 0)
