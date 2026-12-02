@@ -45,6 +45,8 @@
 #include "util-validate.h"
 #include "util-var-name.h"
 #include "util-conf.h"
+#include "util-landlock.h"
+#include "util-path.h"
 
 /* Magic numbers to make the rules of a certain order fall in the same group */
 #define DETECT_PGSCORE_RULE_PORT_PRIORITIZED 111 /* Rule port group contains a priority port */
@@ -2286,6 +2288,31 @@ static int SigMatchPrepare(DetectEngineCtx *de_ctx)
 
     DumpPatterns(de_ctx);
     SCReturnInt(0);
+}
+
+/**
+ * \brief Grant the landlock access needed when building the signature groups
+ *
+ * The rule group dump and the firewall analysis are written in the log
+ * directory with fopen("w") each time the signature groups are built. The
+ * build done by a rule reload takes place after the sandbox is in place, when
+ * these files exist already, so truncation is needed on them.
+ *
+ * \param ruleset opaque landlock ruleset
+ */
+void SigGroupBuildLandlockGrant(void *ruleset)
+{
+    char path[PATH_MAX];
+    int dump_grouping = 0;
+    (void)SCConfGetBool("detect.profiling.grouping.dump-to-disk", &dump_grouping);
+    if (dump_grouping &&
+            PathMerge(path, sizeof(path), SCConfigGetLogDirectory(), "rule_group.json") == 0) {
+        SCLandlockGrantFile(ruleset, path, SC_LANDLOCK_FILE_TRUNCATE);
+    }
+    if (EngineModeIsFirewall() &&
+            PathMerge(path, sizeof(path), SCConfigGetLogDirectory(), "firewall.json") == 0) {
+        SCLandlockGrantFile(ruleset, path, SC_LANDLOCK_FILE_TRUNCATE);
+    }
 }
 
 /**

@@ -37,6 +37,7 @@ int SigAddressCleanupStage1(DetectEngineCtx *de_ctx);
 void SigCleanSignatures(DetectEngineCtx *);
 
 int SigGroupBuild(DetectEngineCtx *);
+void SigGroupBuildLandlockGrant(void *ruleset);
 int SigGroupCleanup (DetectEngineCtx *de_ctx);
 
 #endif /* SURICATA_DETECT_ENGINE_BUILD_H */

@@ -23,6 +23,7 @@
 
 #include "suricata.h"
 #include "datasets.h"
+#include "detect-engine-build.h"
 #include "detect-engine.h"
 #include "feature.h"
 #include "output.h"
@@ -1231,6 +1232,8 @@ void LandlockSandboxing(SCInstance *suri)
     /* YAML datasets can have their state file outside of the write
      * directories, grant write on these files. */
     DatasetsLandlockGrant(ruleset);
+    /* Files written again on a rule reload */
+    SigGroupBuildLandlockGrant(ruleset);
     if (DetectEngineMpmCachingEnabled() && stat(DetectEngineMpmCachingGetPath(), &sb) == 0) {
         /* On a rule reload, an existing cache file can be written again and
          * the files not used anymore are pruned. */
