@@ -66,6 +66,48 @@ void SCLandlockForEachOutput(void *ruleset, const char *name, SCLandlockOutputFu
 }
 
 /**
+ * \brief Grant truncation on the existing files of a threaded output
+ *
+ * The files of a threaded output are opened by the logging threads, after
+ * the sandbox is in place. Without append mode, the ones left by a previous
+ * run are truncated when opened. They are named after the filename of the
+ * output and the number of the thread: <name>.<n>.<ext>, or <name>.<n> when
+ * the filename has no extension, see LogFileThreadedName(). A time pattern
+ * in the name is expanded when the file is opened, so only the part before
+ * it is matched. A pattern in the directory part can't be handled.
+ *
+ * \param ruleset opaque landlock ruleset
+ * \param path path of the file of the output
+ */
+static void LandlockGrantThreadedFilesTruncate(void *ruleset, const char *path)
+{
+    char *dir_copy = SCStrdup(path);
+    char *base_copy = SCStrdup(path);
+    if (dir_copy != NULL && base_copy != NULL) {
+        char prefix[NAME_MAX + 2];
+        char suffix[NAME_MAX + 2] = "";
+        char *name = basename(base_copy);
+        char *dir = dirname(dir_copy);
+        char *dot = strrchr(name, '.');
+        if (dot != NULL && strchr(dot, '%') == NULL) {
+            snprintf(suffix, sizeof(suffix), "%s", dot);
+            *dot = '\0';
+        }
+        char *pattern = strchr(name, '%');
+        if (pattern != NULL) {
+            *pattern = '\0';
+            snprintf(prefix, sizeof(prefix), "%s", name);
+        } else {
+            snprintf(prefix, sizeof(prefix), "%s.", name);
+        }
+        if (strchr(dir, '%') == NULL)
+            SCLandlockGrantTruncateFiles(ruleset, dir, prefix, suffix);
+    }
+    SCFree(dir_copy);
+    SCFree(base_copy);
+}
+
+/**
  * \brief Grant the access needed by a file output after sandboxing
  *
  * For outputs opened with SCConfLogOpenGeneric(), using the same "filename"
@@ -81,6 +123,12 @@ void SCLandlockForEachOutput(void *ruleset, const char *name, SCLandlockOutputFu
  *   on the file only, threaded or not.
  * - a Unix socket is reconnected to after sandboxing, so connect access is
  *   given on the socket.
+ * - a regular file not opened in append mode ("append: no") is truncated
+ *   when it is opened. Truncation is given on the files that are opened
+ *   after sandboxing while they can exist already: the files of a previous
+ *   run of a threaded output. In unix socket runmode, the outputs are set up
+ *   again for each pcap, in a directory only known then, which is not
+ *   handled here.
  *
  * \param ruleset opaque landlock ruleset
  * \param conf configuration node of the output
@@ -113,38 +161,46 @@ void SCLandlockGrantLogFile(void *ruleset, SCConfNode *conf, const char *default
             strcasecmp(filetype, "file") != 0)
         return;
 
-    /* in the log directory */
-    if (!PathIsAbsolute(filename) && !SCPathContainsTraversal(filename))
-        return;
+    /* the log directory is already granted */
+    const bool in_log_dir = !PathIsAbsolute(filename) && !SCPathContainsTraversal(filename);
+    const char *append = SCConfNodeLookupChildValue(conf, "append");
+    const bool truncate = append != NULL && !SCConfValIsTrue(append);
 
     int threaded = 0;
     (void)SCConfGetChildValueBool(conf, "threaded", &threaded);
     struct stat sb;
     if (stat(path, &sb) == 0 && !S_ISREG(sb.st_mode)) {
         /* such as /dev/null, also used as is by a threaded output */
-        SCLandlockGrantFile(ruleset, path, SC_LANDLOCK_FILE_WRITE);
+        if (!in_log_dir)
+            SCLandlockGrantFile(ruleset, path, SC_LANDLOCK_FILE_WRITE);
     } else if (threaded || strchr(filename, '%') != NULL) {
-        /* The time pattern is expanded on the whole path and the missing
-         * directories are created when the file is opened: grant on the
-         * directory above the first pattern. It must exist for the rule. */
-        char dir[PATH_MAX];
-        strlcpy(dir, path, sizeof(dir));
-        char *pattern = strchr(dir, '%');
-        if (pattern != NULL)
-            *pattern = '\0';
-        char *slash = strrchr(dir, '/');
-        if (slash == NULL)
-            return;
-        if (slash == dir)
-            slash++;
-        *slash = '\0';
-        if (!SCPathExists(dir) && SCCreateDirectoryTree(dir, true) != 0) {
-            SCLogWarning("Can't create output directory %s: %s", dir, strerror(errno));
-            return;
+        if (!in_log_dir) {
+            /* The time pattern is expanded on the whole path and the missing
+             * directories are created when the file is opened: grant on the
+             * directory above the first pattern. It must exist for the rule. */
+            char dir[PATH_MAX];
+            strlcpy(dir, path, sizeof(dir));
+            char *pattern = strchr(dir, '%');
+            if (pattern != NULL)
+                *pattern = '\0';
+            char *slash = strrchr(dir, '/');
+            if (slash != NULL) {
+                if (slash == dir)
+                    slash++;
+                *slash = '\0';
+                if (SCPathExists(dir) || SCCreateDirectoryTree(dir, true) == 0) {
+                    SCLandlockGrantOutputDirectory(ruleset, dir, 0);
+                } else {
+                    SCLogWarning("Can't create output directory %s: %s", dir, strerror(errno));
+                }
+            }
         }
-        SCLandlockGrantOutputDirectory(ruleset, dir, 0);
+        if (threaded && truncate) {
+            LandlockGrantThreadedFilesTruncate(ruleset, path);
+        }
     } else {
-        SCLandlockGrantOutputFile(ruleset, path);
+        if (!in_log_dir)
+            SCLandlockGrantOutputFile(ruleset, path);
     }
 }
 
