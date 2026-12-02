@@ -1294,6 +1294,24 @@ static void LandlockGrantConfigFiles(struct landlock_ruleset *ruleset)
         LandlockGrantReadFile(ruleset, path);
     }
 #endif
+
+    /* The IP reputation files are read again on a rule reload. The ones
+     * with a relative path are looked for in default-reputation-path. */
+    if (SCConfGetNonNull("reputation-categories-file", &path) == 1) {
+        LandlockGrantReadFile(ruleset, path);
+    }
+    if (SCConfGetNonNull("default-reputation-path", &path) == 1) {
+        SCLandlockGrantReadPath(ruleset, path);
+    }
+    SCConfNode *rep_files = SCConfGetNode("reputation-files");
+    if (rep_files != NULL) {
+        SCConfNode *rep_file;
+        TAILQ_FOREACH (rep_file, &rep_files->head, next) {
+            if (rep_file->val != NULL && PathIsAbsolute(rep_file->val)) {
+                LandlockGrantReadFile(ruleset, rep_file->val);
+            }
+        }
+    }
 }
 
 void LandlockSandboxing(SCInstance *suri)
