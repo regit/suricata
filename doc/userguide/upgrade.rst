@@ -245,6 +245,10 @@ Other Changes
 - With Landlock enabled, outputs configured outside of the log directory,
   and the file store, now work without adding their directory to the
   ``write`` list.
+- With Landlock enabled, read access is now given automatically on the
+  classification, reference and threshold files, the firewall rules, the
+  magic file, the GeoIP database and the IP reputation files. Their
+  directory doesn't have to be in the ``read`` list anymore.
 - With Landlock enabled, removing a file, truncating an existing file and
   creating a Unix socket are not allowed anymore in the log directory and in
   the directories of the ``write`` list. What Suricata needs is allowed

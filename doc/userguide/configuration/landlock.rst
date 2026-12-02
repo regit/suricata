@@ -34,6 +34,21 @@ To enable Landlock, edit the YAML and set ``enabled`` to ``yes``:
         - /etc/
         - /etc/suricata/
 
+Suricata grants itself read access on the files and directories set in its
+configuration that are read again after the sandbox is in place, on a rule
+reload for example: the rule directory (``default-rule-path``) and the
+firewall one (``firewall.rule-path``), the classification, reference and
+threshold files, the magic file, the GeoIP database and the IP reputation
+files. Read access is also given on a few system files of ``/proc``, ``/sys``
+and ``/dev`` that the system libraries use.
+
+A directory of the configuration that doesn't exist is skipped.
+
+When the sandbox is set up, the following message is logged at ``info``
+level::
+
+  Info: landlock: Landlock sandbox is in place
+
 Following your running configuration you may have to add some directories.
 There are three lists you can use: ``write`` to add directories where write is
 needed, ``read`` for directories where read access is needed, and ``rewrite``
@@ -71,11 +86,11 @@ it on the directory or the file they use:
   directory.
 - with the DPDK capture method, DPDK creates, truncates and removes its
   hugepage files in the hugetlbfs mount points.
+- the profiling outputs with ``append: no`` truncate their file.
 
 Something Suricata has no knowledge of may need to write an existing file
-again, for example a Lua script opening its file in ``w`` mode, a profiling
-output with ``append: no`` or a dataset saved by a rule with an absolute
-filename. This fails with a permission denied error. List the directory of
+again, for example a Lua script opening its file in ``w`` mode or a dataset
+saved by a rule with an absolute filename. This fails with a permission denied error. List the directory of
 the file in ``rewrite``, which gives read and write access and allows
 truncating the files, but not removing them:
 
