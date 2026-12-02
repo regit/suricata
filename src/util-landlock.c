@@ -1348,6 +1348,26 @@ void LandlockSandboxing(SCInstance *suri)
             }
         }
     }
+    /* Directories whose files are written again by something Suricata can't
+     * know about, such as a Lua script. */
+    SCConfNode *rewrite_dirs = SCConfGetNode("security.landlock.directories.rewrite");
+    if (rewrite_dirs) {
+        if (!SCConfNodeIsSequence(rewrite_dirs)) {
+            SCLogWarning("Invalid security.landlock.directories.rewrite configuration section: "
+                         "expected a list of directory names.");
+        } else {
+            SCConfNode *directory;
+            TAILQ_FOREACH (directory, &rewrite_dirs->head, next) {
+                if (directory->val == NULL)
+                    continue;
+                if (LandlockSandboxingAddRule(ruleset, directory->val,
+                            _LANDLOCK_SURI_ACCESS_FS_WRITE | LANDLOCK_ACCESS_FS_TRUNCATE |
+                                    _LANDLOCK_ACCESS_FS_READ) == 0) {
+                    SCLogConfig("Added rewrite permission to '%s'", directory->val);
+                }
+            }
+        }
+    }
 
     SCConfNode *unix_sockets = SCConfGetNode("security.landlock.unix-sockets");
     if (unix_sockets) {

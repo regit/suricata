@@ -1382,6 +1382,10 @@ security:
     directories:
       #write:
       #  - @e_rundir@
+      # Directories where existing files can also be read and overwritten,
+      # for example by a Lua script opening its file in "w" mode.
+      #rewrite:
+      #  - /var/lib/suricata/lua/
       # /usr and /etc folders are added to read list to allow
       # file magic to be used.
       read:
