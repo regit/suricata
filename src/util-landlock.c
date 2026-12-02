@@ -1210,6 +1210,45 @@ static void LandlockGrantDpdkHugepages(struct landlock_ruleset *ruleset)
 }
 #endif /* HAVE_DPDK */
 
+/**
+ * \brief Grant read access on a file, if it exists
+ *
+ * \param ruleset landlock ruleset
+ * \param path path of the file, can be NULL
+ */
+static void LandlockGrantReadFile(struct landlock_ruleset *ruleset, const char *path)
+{
+    if (path == NULL || path[0] == '\0' || !SCPathExists(path))
+        return;
+    SCLandlockGrantFile(ruleset, path, SC_LANDLOCK_FILE_READ);
+}
+
+/**
+ * \brief Grant read access on the system files read by the libraries
+ *
+ * The C library, the memory allocator and the Rust standard library read
+ * these files at startup and at runtime, to get the number of CPUs or tune
+ * their behavior. They have a fallback when it fails, but it comes with a
+ * loss of features and with a denied access reported in the audit log.
+ * Any process of the system can read these files, so this doesn't widen the
+ * sandbox in a meaningful way.
+ *
+ * \param ruleset landlock ruleset
+ */
+static void LandlockGrantSystemReadPaths(struct landlock_ruleset *ruleset)
+{
+    /* sysconf(_SC_NPROCESSORS_*) */
+    if (SCPathExists("/sys/devices/system/cpu")) {
+        LandlockSandboxingAddRule(ruleset, "/sys/devices/system/cpu", _LANDLOCK_ACCESS_FS_READ);
+    }
+    /* CPU statistics */
+    LandlockGrantReadFile(ruleset, "/proc/stat");
+    /* memory allocator tuning */
+    LandlockGrantReadFile(ruleset, "/proc/sys/vm/overcommit_memory");
+    /* random number generator fallback */
+    LandlockGrantReadFile(ruleset, "/dev/urandom");
+}
+
 void LandlockSandboxing(SCInstance *suri)
 {
     /* Read configuration variable and exit if no enforcement */
@@ -1226,6 +1265,8 @@ void LandlockSandboxing(SCInstance *suri)
         SCLogError("Kernel does not support Landlock");
         return;
     }
+
+    LandlockGrantSystemReadPaths(ruleset);
 
     SCLandlockGrantWritePath(ruleset, SCConfigGetLogDirectory());
     struct stat sb;
