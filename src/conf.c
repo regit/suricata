@@ -96,6 +96,14 @@ SCConfNode *SCConfNodeGetNodeOrCreate(SCConfNode *parent, const char *name, int 
             node->parent = parent;
             node->final = final;
             TAILQ_INSERT_TAIL(&parent->head, node, next);
+
+            /* A value set from the command line under a numeric key, as in
+             * --set foo.0=bar, is the entry of a sequence. The YAML loader
+             * flags a sequence it parses itself, so this is only needed
+             * when the sequence is not in the configuration file. */
+            if (final && key[0] != '\0' && strspn(key, "0123456789") == strlen(key)) {
+                parent->is_seq = 1;
+            }
         }
         key = next;
         parent = node;
