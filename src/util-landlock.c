@@ -1249,6 +1249,32 @@ static void LandlockGrantSystemReadPaths(struct landlock_ruleset *ruleset)
     LandlockGrantReadFile(ruleset, "/dev/urandom");
 }
 
+/**
+ * \brief Grant read access on the files set in the configuration
+ *
+ * These files are read again on a rule reload, after the sandbox is in
+ * place. They can be anywhere, so the access is given per file not to open
+ * their directory.
+ *
+ * \param ruleset landlock ruleset
+ */
+static void LandlockGrantConfigFiles(struct landlock_ruleset *ruleset)
+{
+    /* The default location is used when the option is not set, see
+     * SCClassConfGetConfFilename(), SCRConfGetConfFilename() and
+     * SCThresholdConfGetConfFilename(). */
+    const char *path;
+    if (SCConfGetNonNull("classification-file", &path) != 1)
+        path = CONFIG_DIR "/classification.config";
+    LandlockGrantReadFile(ruleset, path);
+    if (SCConfGetNonNull("reference-config-file", &path) != 1)
+        path = CONFIG_DIR "/reference.config";
+    LandlockGrantReadFile(ruleset, path);
+    if (SCConfGetNonNull("threshold-file", &path) != 1)
+        path = CONFIG_DIR "/threshold.config";
+    LandlockGrantReadFile(ruleset, path);
+}
+
 void LandlockSandboxing(SCInstance *suri)
 {
     /* Read configuration variable and exit if no enforcement */
@@ -1378,6 +1404,7 @@ void LandlockSandboxing(SCInstance *suri)
             SCLandlockGrantReadPath(ruleset, rule_path);
         }
     }
+    LandlockGrantConfigFiles(ruleset);
 
     SCConfNode *read_dirs = SCConfGetNode("security.landlock.directories.read");
     if (read_dirs) {
