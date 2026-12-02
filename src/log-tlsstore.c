@@ -494,15 +494,19 @@ static OutputInitResult LogTlsStoreLogInitCtx(SCConfNode *conf)
     SCReturnCT(result, "OutputInitResult");
 }
 
-/* A certs-log-dir in the log directory is already granted. One elsewhere is
- * created by the logging threads, after the sandbox is in place, but a
- * landlock rule must be attached to an existing directory. */
+/* The certificates are written by the logging threads, after the sandbox is
+ * in place, in files named after the time of the packet and a counter. So a
+ * file of a previous run can be written again, when a pcap is read again for
+ * example, which needs more than the write access of the log directory.
+ *
+ * It is asked for on a directory dedicated to the certificates only, not to
+ * let the other logs be erased. The directory is created by the logging
+ * threads too, but a landlock rule must be attached to an existing
+ * directory. */
 static void LogTlsStoreLandlockEnableInstance(void *ruleset, SCConfNode *conf)
 {
     const char *s_base_dir = SCConfNodeLookupChildValue(conf, "certs-log-dir");
     if (s_base_dir == NULL || strlen(s_base_dir) == 0)
-        return;
-    if (!PathIsAbsolute(s_base_dir) && !SCPathContainsTraversal(s_base_dir))
         return;
 
     char dir[PATH_MAX];
@@ -515,7 +519,14 @@ static void LogTlsStoreLandlockEnableInstance(void *ruleset, SCConfNode *conf)
         SCLogWarning("Can't create certs drop directory %s: %s", dir, strerror(errno));
         return;
     }
-    SCLandlockGrantOutputDirectory(ruleset, dir, 0);
+    /* not dedicated to the certificates */
+    char real_dir[PATH_MAX];
+    char real_log_dir[PATH_MAX];
+    if (SCRealPath(dir, real_dir) != NULL &&
+            SCRealPath(SCConfigGetLogDirectory(), real_log_dir) != NULL &&
+            strcmp(real_dir, real_log_dir) == 0)
+        return;
+    SCLandlockGrantOutputDirectory(ruleset, dir, SC_LANDLOCK_DIR_REMOVE);
 }
 
 static void LogTlsStoreLandlockEnable(void *ruleset)
