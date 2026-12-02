@@ -515,7 +515,7 @@ static void LogTlsStoreLandlockEnableInstance(void *ruleset, SCConfNode *conf)
         SCLogWarning("Can't create certs drop directory %s: %s", dir, strerror(errno));
         return;
     }
-    SCLandlockGrantOutputDirectory(ruleset, dir, false);
+    SCLandlockGrantOutputDirectory(ruleset, dir, 0);
 }
 
 static void LogTlsStoreLandlockEnable(void *ruleset)

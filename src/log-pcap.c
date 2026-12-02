@@ -233,7 +233,7 @@ static void PcapLogLandlockEnableInstance(void *ruleset, SCConfNode *conf)
     /* the log directory is already granted */
     bool usable = true;
     if (s_dir != NULL && (PathIsAbsolute(s_dir) || SCPathContainsTraversal(s_dir))) {
-        usable = SCLandlockGrantOutputDirectory(ruleset, dir, false);
+        usable = SCLandlockGrantOutputDirectory(ruleset, dir, 0);
     }
     /* In ring buffer mode, the files left by a previous run are listed when
      * the logging threads start, after the sandbox is in place. */

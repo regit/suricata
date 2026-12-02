@@ -141,7 +141,7 @@ void SCLandlockGrantLogFile(void *ruleset, SCConfNode *conf, const char *default
             SCLogWarning("Can't create output directory %s: %s", dir, strerror(errno));
             return;
         }
-        SCLandlockGrantOutputDirectory(ruleset, dir, false);
+        SCLandlockGrantOutputDirectory(ruleset, dir, 0);
     } else {
         SCLandlockGrantOutputFile(ruleset, path);
     }
@@ -173,7 +173,7 @@ void SCLandlockGrantOutputFile(void *ruleset, const char *path)
 {
 }
 
-bool SCLandlockGrantOutputDirectory(void *ruleset, const char *directory, bool refer)
+bool SCLandlockGrantOutputDirectory(void *ruleset, const char *directory, uint32_t access)
 {
     return false;
 }
@@ -184,6 +184,19 @@ bool SCLandlockIsEnforced(void)
 }
 
 void SCLandlockGrantWriteReferPath(void *ruleset, const char *path)
+{
+}
+
+void SCLandlockGrantWriteRemovePath(void *ruleset, const char *path)
+{
+}
+
+void SCLandlockGrantSocketPath(void *ruleset, const char *path)
+{
+}
+
+void SCLandlockGrantTruncateFiles(
+        void *ruleset, const char *directory, const char *prefix, const char *suffix)
 {
 }
 
@@ -472,12 +485,39 @@ void SCLandlockGrantWritePath(void *vruleset, const char *directory)
     }
 }
 
+/* Removing a file and truncating it both erase its content, so they are
+ * granted together. */
+#define _LANDLOCK_SURI_ACCESS_FS_REMOVE                                                            \
+    (LANDLOCK_ACCESS_FS_REMOVE_FILE | LANDLOCK_ACCESS_FS_TRUNCATE)
+
 /**
- * \brief Grant write access on a directory, plus moving files inside it
+ * \brief Grant write access on a directory, plus removing and truncating files
  *
- * Same as SCLandlockGrantWritePath() but also grants LANDLOCK_ACCESS_FS_REFER,
- * allowing rename() between subdirectories of \a directory. It should only be
- * used on a directory fully owned by the caller.
+ * Same as SCLandlockGrantWritePath() but the files of \a directory can also be
+ * removed, and truncated when they are opened. It should only be used on a
+ * directory whose files are owned by the caller.
+ *
+ * \param vruleset opaque landlock ruleset
+ * \param directory directory to grant the access on
+ */
+void SCLandlockGrantWriteRemovePath(void *vruleset, const char *directory)
+{
+    struct landlock_ruleset *ruleset = vruleset;
+    if (ruleset == NULL || directory == NULL)
+        return;
+    if (LandlockSandboxingAddRule(ruleset, directory,
+                _LANDLOCK_SURI_ACCESS_FS_WRITE | _LANDLOCK_SURI_ACCESS_FS_REMOVE) == 0) {
+        LandlockLogGrant("Added write and remove permission to '%s'", directory);
+    }
+}
+
+/**
+ * \brief Grant write access on a directory, plus moving and removing files
+ *
+ * Same as SCLandlockGrantWriteRemovePath() but also grants
+ * LANDLOCK_ACCESS_FS_REFER, allowing rename() between subdirectories of
+ * \a directory. It should only be used on a directory fully owned by the
+ * caller.
  *
  * \param vruleset opaque landlock ruleset
  * \param directory directory to grant the access on
@@ -488,8 +528,33 @@ void SCLandlockGrantWriteReferPath(void *vruleset, const char *directory)
     if (ruleset == NULL || directory == NULL)
         return;
     if (LandlockSandboxingAddRule(ruleset, directory,
-                _LANDLOCK_SURI_ACCESS_FS_WRITE | LANDLOCK_ACCESS_FS_REFER) == 0) {
-        LandlockLogGrant("Added write and rename permission to '%s'", directory);
+                _LANDLOCK_SURI_ACCESS_FS_WRITE | _LANDLOCK_SURI_ACCESS_FS_REMOVE |
+                        LANDLOCK_ACCESS_FS_REFER) == 0) {
+        LandlockLogGrant("Added write, remove and rename permission to '%s'", directory);
+    }
+}
+
+/**
+ * \brief Grant creating a unix socket in a directory
+ *
+ * Same as SCLandlockGrantWriteRemovePath() but also grants
+ * LANDLOCK_ACCESS_FS_MAKE_SOCK, so that a unix socket can be bound in
+ * \a directory. Removal is part of it as a stale socket has to be removed
+ * before binding. Connecting to an existing socket doesn't need this access,
+ * see SCLandlockGrantUnixSocket().
+ *
+ * \param vruleset opaque landlock ruleset
+ * \param directory directory to grant the access on
+ */
+void SCLandlockGrantSocketPath(void *vruleset, const char *directory)
+{
+    struct landlock_ruleset *ruleset = vruleset;
+    if (ruleset == NULL || directory == NULL)
+        return;
+    if (LandlockSandboxingAddRule(ruleset, directory,
+                _LANDLOCK_SURI_ACCESS_FS_WRITE | _LANDLOCK_SURI_ACCESS_FS_REMOVE |
+                        LANDLOCK_ACCESS_FS_MAKE_SOCK) == 0) {
+        LandlockLogGrant("Added socket creation permission to '%s'", directory);
     }
 }
 
@@ -597,6 +662,49 @@ void SCLandlockGrantFile(void *vruleset, const char *path, uint32_t access)
             (permission & LANDLOCK_ACCESS_FS_READ_FILE) ? "r" : "",
             (permission & LANDLOCK_ACCESS_FS_WRITE_FILE) ? "w" : "",
             (permission & LANDLOCK_ACCESS_FS_TRUNCATE) ? "t" : "", path);
+}
+
+/**
+ * \brief Grant truncation on the existing files of a directory matching a name
+ *
+ * To be used for files created after the sandbox is in place and whose name
+ * is not known beforehand, when a file left by a previous run can be opened
+ * again with truncation. A new file doesn't need the access, so giving it on
+ * the files existing now is enough, and the other files of the directory can
+ * not be truncated.
+ *
+ * \param vruleset opaque landlock ruleset
+ * \param directory directory holding the files
+ * \param prefix start of the name of the files, can't be empty
+ * \param suffix end of the name of the files, or NULL
+ */
+void SCLandlockGrantTruncateFiles(
+        void *vruleset, const char *directory, const char *prefix, const char *suffix)
+{
+    if (vruleset == NULL || directory == NULL || prefix == NULL || prefix[0] == '\0')
+        return;
+    const size_t prefix_len = strlen(prefix);
+    const size_t suffix_len = suffix != NULL ? strlen(suffix) : 0;
+
+    DIR *dir = opendir(directory);
+    if (dir == NULL)
+        return;
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        const size_t len = strlen(entry->d_name);
+        if (len < prefix_len + suffix_len || strncmp(entry->d_name, prefix, prefix_len) != 0)
+            continue;
+        if (suffix_len > 0 && strcmp(entry->d_name + len - suffix_len, suffix) != 0)
+            continue;
+        char file[PATH_MAX];
+        if (PathMerge(file, sizeof(file), directory, entry->d_name) < 0)
+            continue;
+        struct stat sb;
+        if (lstat(file, &sb) != 0 || !S_ISREG(sb.st_mode))
+            continue;
+        SCLandlockGrantFile(vruleset, file, SC_LANDLOCK_FILE_TRUNCATE);
+    }
+    closedir(dir);
 }
 
 static void LandlockGrantNetPort(
@@ -858,10 +966,13 @@ void SCLandlockGrantOutputFile(void *vruleset, const char *path)
  *
  * \param ruleset opaque landlock ruleset
  * \param directory directory of the files
- * \param refer also allow renaming files from one subdirectory to another
+ * \param access extra access: SC_LANDLOCK_DIR_REMOVE to remove and truncate
+ *        files, as with SCLandlockGrantWriteRemovePath(), or
+ *        SC_LANDLOCK_DIR_REFER to also rename them from one subdirectory to
+ *        another, as with SCLandlockGrantWriteReferPath()
  * \retval true if the access is given
  */
-bool SCLandlockGrantOutputDirectory(void *vruleset, const char *directory, bool refer)
+bool SCLandlockGrantOutputDirectory(void *vruleset, const char *directory, uint32_t access)
 {
     struct landlock_ruleset *ruleset = vruleset;
     if (ruleset == NULL || directory == NULL)
@@ -870,8 +981,10 @@ bool SCLandlockGrantOutputDirectory(void *vruleset, const char *directory, bool 
     char dir[PATH_MAX];
     bool resolved;
     if (LandlockOutputDirectoryUsable(directory, dir, &resolved)) {
-        if (refer)
+        if (access & SC_LANDLOCK_DIR_REFER)
             SCLandlockGrantWriteReferPath(ruleset, dir);
+        else if (access & SC_LANDLOCK_DIR_REMOVE)
+            SCLandlockGrantWriteRemovePath(ruleset, dir);
         else
             SCLandlockGrantWritePath(ruleset, dir);
         return true;

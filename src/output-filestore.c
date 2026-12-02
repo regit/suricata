@@ -563,7 +563,7 @@ static void OutputFilestoreLandlockEnableInstance(void *ruleset, SCConfNode *fs_
     }
     /* Files are renamed from <dir>/tmp to <dir>/<xx>/, which needs
      * FS_REFER in addition to the standard write access. */
-    SCLandlockGrantOutputDirectory(ruleset, dir, true);
+    SCLandlockGrantOutputDirectory(ruleset, dir, SC_LANDLOCK_DIR_REFER);
 }
 
 static void OutputFilestoreLandlockEnable(void *ruleset)

@@ -39,11 +39,18 @@ void SCLandlockGrantLogFile(void *ruleset, SCConfNode *conf, const char *default
 void SCLandlockGrantReadPath(void *ruleset, const char *path);
 void SCLandlockGrantListPath(void *ruleset, const char *path);
 void SCLandlockGrantWritePath(void *ruleset, const char *path);
+void SCLandlockGrantWriteRemovePath(void *ruleset, const char *path);
 void SCLandlockGrantWriteReferPath(void *ruleset, const char *path);
+void SCLandlockGrantSocketPath(void *ruleset, const char *path);
 void SCLandlockGrantUnixSocket(void *ruleset, const char *path);
 void SCLandlockGrantOutputUnixSocket(void *ruleset, const char *path);
 void SCLandlockGrantOutputFile(void *ruleset, const char *path);
-bool SCLandlockGrantOutputDirectory(void *ruleset, const char *directory, bool refer);
+
+/** Extra access flags for SCLandlockGrantOutputDirectory(). */
+#define SC_LANDLOCK_DIR_REMOVE (1U << 0)
+#define SC_LANDLOCK_DIR_REFER  (1U << 1)
+
+bool SCLandlockGrantOutputDirectory(void *ruleset, const char *directory, uint32_t access);
 
 /** Per file access flags for SCLandlockGrantFile(). Combine as needed. */
 #define SC_LANDLOCK_FILE_READ     (1U << 0)
@@ -51,6 +58,8 @@ bool SCLandlockGrantOutputDirectory(void *ruleset, const char *directory, bool r
 #define SC_LANDLOCK_FILE_TRUNCATE (1U << 2)
 
 void SCLandlockGrantFile(void *ruleset, const char *path, uint32_t access);
+void SCLandlockGrantTruncateFiles(
+        void *ruleset, const char *directory, const char *prefix, const char *suffix);
 
 void SCLandlockGrantNetBindTCP(void *ruleset, uint16_t port);
 
