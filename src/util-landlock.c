@@ -528,7 +528,14 @@ static int LandlockSandboxingAddRule(
 
     int dir_fd = open(directory, O_PATH | O_CLOEXEC | O_DIRECTORY);
     if (dir_fd == -1) {
-        SCLogError("Can't open %s", directory);
+        /* Nothing to grant on a directory that doesn't exist, as is the
+         * case of the default paths when running from a build tree. */
+        if (errno == ENOENT) {
+            SCLogConfig("No landlock permission added to '%s': no such directory", directory);
+        } else {
+            SCLogWarning(
+                    "Can't open '%s' to add a landlock permission: %s", directory, strerror(errno));
+        }
         return -1;
     }
     path_beneath.parent_fd = dir_fd;
