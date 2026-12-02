@@ -230,13 +230,22 @@ static void PcapLogLandlockEnableInstance(void *ruleset, SCConfNode *conf)
         return;
     }
 
-    /* the log directory is already granted */
+    /* The pcap files are created by the logging threads, after the sandbox is
+     * in place, and are named after the time of their first packet. A file
+     * is then opened again and truncated when two files start in the same
+     * second or when the same traffic is seen again. In ring buffer mode,
+     * the oldest files are also removed to make room for the new ones. */
     bool usable = true;
-    if (s_dir != NULL && (PathIsAbsolute(s_dir) || SCPathContainsTraversal(s_dir))) {
-        usable = SCLandlockGrantOutputDirectory(ruleset, dir, 0);
+    if (s_dir == NULL) {
+        /* the log directory is writable anyway, even when shared */
+        SCLandlockGrantWriteRemovePath(ruleset, dir);
+        SCLogInfo("pcap-log: files can be removed and truncated in the log directory, as needed "
+                  "to write the pcap files. Set 'dir' to a dedicated directory to avoid it.");
+    } else {
+        usable = SCLandlockGrantOutputDirectory(ruleset, dir, SC_LANDLOCK_DIR_REMOVE);
     }
     /* In ring buffer mode, the files left by a previous run are listed when
-     * the logging threads start, after the sandbox is in place. */
+     * the logging threads start. */
     if (usable && SCConfNodeLookupChildValue(conf, "max-files") != NULL) {
         SCLandlockGrantListPath(ruleset, dir);
     }
