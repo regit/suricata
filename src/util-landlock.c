@@ -26,6 +26,7 @@
 #include "detect-engine.h"
 #include "feature.h"
 #include "output.h"
+#include "source-pcap-file-helper.h"
 #include "util-byte.h"
 #include "util-conf.h"
 #include "util-dpdk-common.h"
@@ -1192,10 +1193,14 @@ void LandlockSandboxing(SCInstance *suri)
             if (file_name != NULL) {
                 struct stat statbuf;
                 if (stat(file_name, &statbuf) != -1) {
-                    if (S_ISDIR(statbuf.st_mode)) {
-                        SCLandlockGrantReadPath(ruleset, file_name);
-                    } else {
-                        SCLandlockGrantReadPath(ruleset, dirname(file_name));
+                    const char *dir = S_ISDIR(statbuf.st_mode) ? file_name : dirname(file_name);
+                    SCLandlockGrantReadPath(ruleset, dir);
+                    /* With delete-when-done, the pcap files are removed once
+                     * they have been read. */
+                    if (PcapFileParseDeleteMode() != PCAP_FILE_DELETE_NONE &&
+                            LandlockSandboxingAddRule(
+                                    ruleset, dir, LANDLOCK_ACCESS_FS_REMOVE_FILE) == 0) {
+                        SCLogConfig("Added remove permission to '%s'", dir);
                     }
                 } else {
                     SCLogError("Can't open pcap file");
