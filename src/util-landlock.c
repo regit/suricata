@@ -1287,6 +1287,13 @@ static void LandlockGrantConfigFiles(struct landlock_ruleset *ruleset)
         }
     }
 #endif
+
+#ifdef HAVE_GEOIP
+    /* The database is opened each time a rule using geoip is loaded */
+    if (SCConfGetNonNull("geoip-database", &path) == 1) {
+        LandlockGrantReadFile(ruleset, path);
+    }
+#endif
 }
 
 void LandlockSandboxing(SCInstance *suri)
