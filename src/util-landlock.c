@@ -483,6 +483,7 @@ static inline void LandlockEnforceRuleset(struct landlock_ruleset *ruleset)
         return;
     }
     landlock_enforced = true;
+    SCLogInfo("Landlock sandbox is in place");
 }
 
 /* Name of the plugin whose LandlockEnable callback is running, NULL when the
