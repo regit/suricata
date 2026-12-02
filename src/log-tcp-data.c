@@ -44,13 +44,27 @@ static void LogTcpDataLogDeInitCtx(OutputCtx *);
 
 int LogTcpDataLogger(ThreadVars *tv, void *thread_data, const Flow *f, const uint8_t *data, uint32_t data_len, uint64_t tx_id, uint8_t flags);
 
-/* The "dir" type writes in a subdirectory of the log directory, which is
- * already granted. Only the file needs a grant. */
+/* The "dir" and "both" types write a file per stream direction in a
+ * subdirectory of the log directory. A file is opened again with truncation
+ * when its 5-tuple is seen again, so ask for it on that subdirectory, which
+ * is used by this output only. It is created here as a landlock rule must be
+ * attached to an existing directory. */
 static void LogTcpDataLandlockEnableInstance(void *ruleset, SCConfNode *conf)
 {
     const char *logtype = SCConfNodeLookupChildValue(conf, "type");
-    if (logtype != NULL && strcmp(logtype, "dir") == 0)
-        return;
+    if (logtype != NULL && (strcmp(logtype, "dir") == 0 || strcmp(logtype, "both") == 0)) {
+        const char *subdir = strcmp(conf->name, "http-body-data") == 0 ? "http" : "tcp";
+        char dir[PATH_MAX];
+        if (PathMerge(dir, sizeof(dir), SCConfigGetLogDirectory(), subdir) == 0) {
+            if (SCMkDir(dir, 0700) == 0 || errno == EEXIST) {
+                SCLandlockGrantWriteRemovePath(ruleset, dir);
+            } else {
+                SCLogWarning("Can't create directory %s: %s", dir, strerror(errno));
+            }
+        }
+        if (strcmp(logtype, "dir") == 0)
+            return;
+    }
     char filename[PATH_MAX];
     snprintf(filename, sizeof(filename), "%s.log", conf->name);
     SCLandlockGrantLogFile(ruleset, conf, filename);

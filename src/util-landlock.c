@@ -223,6 +223,9 @@ void LandlockRunPluginSetup(void *ruleset, const char *name, SCLandlockEnableFun
 #else /* HAVE_LINUX_LANDLOCK_H */
 
 #include <linux/landlock.h>
+#ifdef HAVE_DPDK
+#include <mntent.h>
+#endif
 
 #ifndef landlock_create_ruleset
 static inline int landlock_create_ruleset(
@@ -1104,6 +1107,35 @@ static void LandlockGrantDpdkRuntimeDir(struct landlock_ruleset *ruleset)
         SCLogConfig("Added write permission to DPDK runtime directory '%s'", dir);
     }
 }
+
+/**
+ * \brief Allow DPDK to use its hugepage files
+ *
+ * rte_eal_init() runs after the sandbox is in place and creates, truncates
+ * and removes its hugepage files in the hugetlbfs mount points, so grant it
+ * on all of them, as DPDK picks one by itself unless huge-dir is set.
+ */
+static void LandlockGrantDpdkHugepages(struct landlock_ruleset *ruleset)
+{
+    const SCConfNode *eal_params = SCConfGetNode("dpdk.eal-params");
+    if (eal_params != NULL && SCConfNodeLookupChild(eal_params, "no-huge") != NULL)
+        return;
+
+    FILE *mounts = setmntent("/proc/mounts", "r");
+    if (mounts == NULL)
+        return;
+    struct mntent *ent;
+    while ((ent = getmntent(mounts)) != NULL) {
+        if (strcmp(ent->mnt_type, "hugetlbfs") != 0)
+            continue;
+        if (LandlockSandboxingAddRule(ruleset, ent->mnt_dir,
+                    _LANDLOCK_SURI_ACCESS_FS_WRITE | _LANDLOCK_SURI_ACCESS_FS_REMOVE |
+                            _LANDLOCK_ACCESS_FS_READ) == 0) {
+            SCLogConfig("Added write permission to hugepage directory '%s'", ent->mnt_dir);
+        }
+    }
+    endmntent(mounts);
+}
 #endif /* HAVE_DPDK */
 
 void LandlockSandboxing(SCInstance *suri)
@@ -1133,14 +1165,26 @@ void LandlockSandboxing(SCInstance *suri)
      * directories, grant write on these files. */
     DatasetsLandlockGrant(ruleset);
     if (DetectEngineMpmCachingEnabled() && stat(DetectEngineMpmCachingGetPath(), &sb) == 0) {
+        /* On a rule reload, an existing cache file can be written again and
+         * the files not used anymore are pruned. */
         LandlockSandboxingAddRule(ruleset, DetectEngineMpmCachingGetPath(),
-                _LANDLOCK_SURI_ACCESS_FS_WRITE | _LANDLOCK_ACCESS_FS_READ);
+                _LANDLOCK_SURI_ACCESS_FS_WRITE | _LANDLOCK_SURI_ACCESS_FS_REMOVE |
+                        _LANDLOCK_ACCESS_FS_READ);
     }
 #ifdef HAVE_DPDK
     if (suri->run_mode == RUNMODE_DPDK) {
         LandlockGrantDpdkRuntimeDir(ruleset);
+        LandlockGrantDpdkHugepages(ruleset);
     }
 #endif
+    if (suri->run_mode == RUNMODE_ENGINE_ANALYSIS) {
+        /* The analysis files are written again on each run, under names
+         * depending on the tenants. No traffic is processed in this mode. */
+        if (LandlockSandboxingAddRule(
+                    ruleset, SCConfigGetLogDirectory(), LANDLOCK_ACCESS_FS_TRUNCATE) == 0) {
+            SCLogConfig("Added truncate permission to '%s'", SCConfigGetLogDirectory());
+        }
+    }
     if (suri->run_mode == RUNMODE_PCAP_FILE) {
         const char *pcap_file;
         if (SCConfGetNonNull("pcap-file.file", &pcap_file) == 1) {
@@ -1168,9 +1212,14 @@ void LandlockSandboxing(SCInstance *suri)
         }
     }
     if (suri->pid_filename) {
+        /* The pid file is written before the sandbox is in place, it only
+         * has to be removed on exit. */
         char *file_name = SCStrdup(suri->pid_filename);
         if (file_name != NULL) {
-            SCLandlockGrantWritePath(ruleset, dirname(file_name));
+            const char *dir = dirname(file_name);
+            if (LandlockSandboxingAddRule(ruleset, dir, LANDLOCK_ACCESS_FS_REMOVE_FILE) == 0) {
+                SCLogConfig("Added remove permission to '%s'", dir);
+            }
             SCFree(file_name);
         }
     }
